@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<!--
+  Conversación por voz con la asistente del carro (componente de Streamlit, sin librerías).
+  - Escucha continuo con el reconocimiento de voz del navegador (Chrome / Edge).
+  - Cada frase terminada se envía a Python (app.py), que le pregunta a la asistente.
+  - La respuesta vuelve aquí y se dice en voz alta; mientras habla no escucha
+    (así no se oye a sí mismo) y al terminar vuelve a escuchar.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: "Source Sans Pro", system-ui, sans-serif; background: transparent; }
+  .wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 6px 6px; }
+  .orb {
+    width: 118px; height: 118px; border-radius: 50%; border: none; cursor: pointer; font-size: 2.6rem;
+    background: radial-gradient(circle at 35% 30%, #8fe8ff, #00a6e0 45%, #3b1f7a 100%);
+    transition: transform .2s, filter .3s; outline: none;
+  }
+  .orb.off       { filter: grayscale(1) brightness(.55); }
+  .orb.escuchando{ animation: pulso 1.6s infinite; }
+  .orb.oyendo    { transform: scale(1.08); animation: pulso .8s infinite; }
+  .orb.pensando  { animation: girar 1.2s linear infinite; }
+  .orb.hablando  { animation: hablar .45s ease-in-out infinite alternate; }
+  @keyframes pulso { 0% { box-shadow: 0 0 0 0 rgba(0,198,255,.6); }
+                     70% { box-shadow: 0 0 0 24px rgba(0,198,255,0); }
+                     100% { box-shadow: 0 0 0 0 rgba(0,198,255,0); } }
+  @keyframes hablar { from { transform: scale(1); box-shadow: 0 0 18px rgba(200,107,250,.5); }
+                      to   { transform: scale(1.1); box-shadow: 0 0 34px rgba(200,107,250,.9); } }
+  @keyframes girar { to { filter: hue-rotate(360deg); } }
+  .estado  { font-weight: 700; letter-spacing: .03em; font-size: 1rem; text-align: center; }
+  .parcial { min-height: 1.4em; font-style: italic; opacity: .8; text-align: center; font-size: .95rem; padding: 0 8px; }
+  .opc     { font-size: .88rem; opacity: .9; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .aviso   { color: #ffb74d; font-size: .85rem; text-align: center; padding: 0 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <button id="orb" class="orb off" title="Toque para activar o apagar el micrófono">🎙️</button>
+  <div id="estado" class="estado">Toque el círculo para hablar</div>
+  <div id="parcial" class="parcial"></div>
+  <label class="opc"><input type="checkbox" id="palabra"> <span id="txtPalabra">Solo responder si digo su nombre</span></label>
+  <div id="aviso" class="aviso"></div>
+</div>
+<script>
+// ---------------------------------------------------------------- Streamlit
+function aStreamlit(tipo, datos) {
+  window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: tipo }, datos), "*");
+}
+function enviarValor(v) { aStreamlit("streamlit:setComponentValue", { value: v, dataType: "json" }); }
+function ajustarAltura() { aStreamlit("streamlit:setFrameHeight", { height: document.body.scrollHeight + 4 }); }
+
+// ---------------------------------------------------------------- elementos
+const orb = document.getElementById("orb");
+const estadoEl = document.getElementById("estado");
+const parcialEl = document.getElementById("parcial");
+const palabra = document.getElementById("palabra");
+const avisoEl = document.getElementById("aviso");
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let nombre = "";          // lo manda app.py (NOMBRE)
+let PALABRA = /\b(iris)\b[\s,.:!¡¿?]*/i;       // se actualiza con los alias que manda Python
+let saludado = false;
+
+let rec = null;
+let activo = false;       // micrófono encendido por el usuario
+let hablando = false;     // la asistente está diciendo algo
+let esperando = false;    // se envió una frase y falta la respuesta
+let tEspera = null;
+let ultimoId = null;      // id de la última respuesta dicha
+let ventanaHasta = 0;     // tras decir su nombre, 8 s para hablar sin repetirlo
+let hablarActivo = true;  // interruptor "responde en voz alta" de la barra lateral
+let idioma = "es-CO";
+let voz = null;
+let cola = [];
+
+function poner(clase, texto) { orb.className = "orb " + clase; estadoEl.textContent = texto; ajustarAltura(); }
+function aviso(t) { avisoEl.textContent = t || ""; ajustarAltura(); }
+
+// ---------------------------------------------------------------- voz de salida
+function elegirVoz() {
+  const voces = speechSynthesis.getVoices().filter(v => (v.lang || "").toLowerCase().startsWith("es"));
+  for (const p of ["es-co", "es-mx", "es-us", "es-419", "es-es"]) {
+    const v = voces.find(x => x.lang.toLowerCase().replace("_", "-") === p);
+    if (v) { voz = v; return; }
+  }
+  voz = voces[0] || null;
+}
+if ("speechSynthesis" in window) { speechSynthesis.onvoiceschanged = elegirVoz; elegirVoz(); }
+
+function limpiar(t) {
+  return t.replace(/[*_`#>|]/g, "")
+          .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
+          .replace(/\s+/g, " ").trim();
+}
+
+function decir(texto) {
+  texto = limpiar(texto || "");
+  if (!texto || !hablarActivo || !("speechSynthesis" in window)) { terminarDeHablar(); return; }
+  hablando = true;
+  detenerEscucha();
+  speechSynthesis.cancel();
+  // Chrome corta las frases muy largas: se dicen por oraciones, una tras otra.
+  cola = texto.split(/(?<=[.!?;:])\s+/).filter(s => s.trim());
+  poner("hablando", (nombre || "La asistente") + " está hablando… (toque para interrumpir)");
+  setTimeout(siguienteOracion, 80);     // Chrome pierde la frase si se habla justo tras cancel()
+}
+function siguienteOracion() {
+  if (!cola.length) { terminarDeHablar(); return; }
+  const u = new SpeechSynthesisUtterance(cola.shift());
+  u.lang = voz ? voz.lang : "es-ES";
+  if (voz) u.voice = voz;
+  u.rate = 1.05; u.pitch = 0.9;
+  u.onend = siguienteOracion;
+  u.onerror = () => { cola = []; terminarDeHablar(); };
+  speechSynthesis.speak(u);
+}
+function terminarDeHablar() {
+  hablando = false;
+  parcialEl.textContent = "";
+  setTimeout(escuchar, 300);
+}
+
+// ---------------------------------------------------------------- escucha
+function crearReconocedor() {
+  rec = new SR();
+  rec.lang = idioma;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onresult = (e) => {
+    let parcial = "", final = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) final += t; else parcial += t;
+    }
+    if (hablando || esperando) return;
+    if (parcial) { parcialEl.textContent = parcial; poner("oyendo", "Escuchando…"); }
+    if (final.trim()) frase(final.trim());
+  };
+  rec.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      activo = false;
+      poner("off", "Micrófono bloqueado");
+      aviso("Permita el micrófono en el navegador. En el celular abra la app con iniciar_celular.py (https).");
+    } else if (e.error === "network") {
+      aviso("El reconocimiento de voz necesita internet.");
+    } else if (e.error === "audio-capture") {
+      aviso("No se encontró micrófono.");
+    }
+  };
+  // Chrome apaga la escucha tras un silencio: se vuelve a encender sola.
+  rec.onend = () => { if (activo && !hablando) setTimeout(() => { try { rec.start(); } catch (_) {} }, 200); };
+}
+
+function escuchar() {
+  if (!activo || hablando) return;
+  try { rec.start(); } catch (_) { /* ya estaba escuchando */ }
+  if (esperando) poner("pensando", "Pensando…");
+  else poner("escuchando", palabra.checked && Date.now() > ventanaHasta ? 'Diga "' + nombre + '" y su pregunta' : "Te escucho…");
+}
+function detenerEscucha() { if (rec) { try { rec.abort(); } catch (_) {} } }
+
+function frase(t) {
+  const inicio = t.match(PALABRA);                 // "Iris, avanza" -> "avanza"
+  if (!palabra.checked && inicio && inicio.index === 0) {
+    t = t.slice(inicio[0].length).trim();
+    if (!t) { decir("¿Sí?"); return; }
+  }
+  if (palabra.checked) {
+    const m = t.match(PALABRA);
+    if (m) {                                       // "dime el rumbo, Iris" también vale
+      t = (t.slice(m.index + m[0].length).trim() || t.slice(0, m.index).replace(/[\s,]+$/, "")).trim();
+      if (!t) { ventanaHasta = Date.now() + 8000; decir("¿Sí?"); return; }
+    } else if (Date.now() > ventanaHasta) {
+      parcialEl.textContent = "";
+      escuchar();
+      return;
+    }
+  }
+  ventanaHasta = Date.now() + 8000;
+  parcialEl.textContent = "«" + t + "»";
+  esperando = true;
+  poner("pensando", "Pensando…");
+  clearTimeout(tEspera);
+  tEspera = setTimeout(() => { esperando = false; escuchar(); }, 12000);   // por si no llega respuesta
+  enviarValor({ texto: t, id: Date.now() + "-" + Math.random().toString(36).slice(2, 7) });
+}
+
+// ---------------------------------------------------------------- botón
+orb.onclick = () => {
+  if (!SR) return;
+  if (hablando) { cola = []; speechSynthesis.cancel(); return; }      // interrumpir
+  activo = !activo;
+  if (activo) {
+    if (!rec) crearReconocedor();
+    aviso("");
+    if (!saludado) {                              // la primera vez se presenta en voz alta
+      saludado = true;
+      decir("Hola, soy " + nombre + ". Te escucho.");
+    } else {
+      escuchar();
+    }
+  } else {
+    detenerEscucha();
+    parcialEl.textContent = "";
+    poner("off", "Micrófono apagado · toque para hablar");
+  }
+};
+palabra.onchange = () => { if (activo && !hablando && !esperando) escuchar(); };
+
+// ---------------------------------------------------------------- respuestas de Python
+window.addEventListener("message", (ev) => {
+  const d = ev.data;
+  if (!d || d.type !== "streamlit:render") return;
+  const a = d.args || {};
+  if (d.theme && d.theme.textColor) document.body.style.color = d.theme.textColor;
+  if (a.idioma) idioma = a.idioma;
+  if (a.nombre && a.nombre !== nombre) {
+    nombre = a.nombre;
+    const alias = (a.alias && a.alias.length ? a.alias : [nombre]).map(x => x.toLowerCase().replace(/\s+/g, "\\s*"));
+    PALABRA = new RegExp("\\b(" + alias.join("|") + ")\\b[\\s,.:!¡¿?]*", "i");
+    document.getElementById("txtPalabra").textContent = 'Solo responder si digo "' + nombre + '"';
+    if (!activo && SR) poner("off", "Toque el círculo para hablar con " + nombre);
+  }
+  hablarActivo = a.hablar !== false;
+  if (ultimoId === null) { ultimoId = a.id_respuesta; ajustarAltura(); return; }  // no repetir lo viejo
+  if (a.id_respuesta !== ultimoId) {
+    ultimoId = a.id_respuesta;
+    esperando = false;
+    clearTimeout(tEspera);
+    decir(a.respuesta);
+  }
+});
+
+if (!SR) {
+  orb.disabled = true;
+  poner("off", "Voz no disponible en este navegador");
+  aviso("Use Google Chrome o Microsoft Edge (en el celular, Chrome). Firefox no reconoce voz.");
+}
+aStreamlit("streamlit:componentReady", { apiVersion: 1 });
+ajustarAltura();
+</script>
+</body>
+</html>

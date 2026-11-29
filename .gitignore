@@ -1,0 +1,36 @@
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+*.egg-info/
+
+# ---------- PlatformIO / VS Code ----------
+.pio/
+.vscode/*
+!.vscode/extensions.json
+
+# ---------- Vision: datos y modelos pesados ----------
+# El dataset se publica aparte (Release de GitHub). Solo se versiona el modelo ONNX.
+vision_monedas/datos/
+vision_monedas/datos_prueba/
+vision_monedas/modelo_*/
+*.pt
+
+# ---------- Dashboard del carro ----------
+# Certificado HTTPS autofirmado que genera iniciar_celular.py (incluye clave privada)
+carro_logistica/3_DASHBOARD/cert/
+.streamlit/secrets.toml
+
+# ---------- Videos (se suben al README desde GitHub o a un Release) ----------
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# ---------- Sistema operativo ----------
+Thumbs.db
+desktop.ini
+.DS_Store

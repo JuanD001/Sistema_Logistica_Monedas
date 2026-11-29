@@ -1,0 +1,8 @@
+opencv-python
+numpy
+pillow
+torch
+torchvision
+onnx
+onnxruntime
+pyserial

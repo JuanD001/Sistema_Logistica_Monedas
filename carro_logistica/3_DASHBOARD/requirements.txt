@@ -1,0 +1,7 @@
+streamlit>=1.40
+plotly>=5.20
+pyserial>=3.5          # leer la ESP32 maestro por USB
+cryptography>=42       # certificado https para usar el micrófono desde el celular
+mpremote>=1.22         # subir los programas a las ESP32
+esptool>=4.7           # instalar MicroPython en las ESP32
+pytest>=8.0
