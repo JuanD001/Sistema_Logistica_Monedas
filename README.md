@@ -89,12 +89,29 @@ El dataset completo está disponible en la sección **Releases** del repositorio
 
 ### Resultados
 
-Evaluación sobre la sesión de prueba independiente (`05_evaluar.py`):
+Evaluación con `05_evaluar.py` sobre una sesión de captura independiente, que el modelo no vio durante el entrenamiento: 164 recortes, con corrección por diámetro y promedio de rotaciones.
 
 | Métrica | Valor |
 |---|---|
-| Exactitud por recipiente | completar |
-| Exactitud por clase exacta (antigua/nueva) | completar |
+| Exactitud por clase exacta (antigua/nueva) | 100,0 % (164/164) |
+| Exactitud por recipiente | 100,0 % (164/164) |
+| Monedas aceptadas con umbral 0,85 | 93,9 % (154/164) |
+| Recipientes equivocados con umbral 0,85 | 0 |
+
+Las 10 monedas restantes (6,1 %) quedan como no confirmadas: el sistema no mueve el servo y espera más fotogramas en lugar de arriesgar un error.
+
+| Clase | Muestras | Exactitud |
+|---|---|---|
+| 50 nueva | 18 | 100 % |
+| 100 antigua | 19 | 100 % |
+| 100 nueva | 20 | 100 % |
+| 200 antigua | 20 | 100 % |
+| 200 nueva | 21 | 100 % |
+| 500 antigua | 20 | 100 % |
+| 500 nueva | 25 | 100 % |
+| 1000 | 21 | 100 % |
+
+**Alcance de la evaluación.** El dataset se construyó con una moneda física por clase, con iluminación y cámara fijas. La prueba mide la estabilidad del sistema con esas monedas en ese montaje. Con monedas distintas del mismo tipo, más desgastadas o en otras condiciones de luz, la exactitud puede ser menor.
 
 Instrucciones de instalación y uso: [`vision_monedas/README.md`](vision_monedas/README.md).
 
