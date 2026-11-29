@@ -163,10 +163,11 @@ Python 3.12, OpenCV, PyTorch, torchvision, ONNX Runtime, pyserial, Streamlit, Pl
 
 ## Autores
 
-- Nombre Apellido
-- Nombre Apellido
+- Juan David Artunduaga Díaz - Código: 7004605
+- Alix Estefanía Maldonado Roa - Código: 7004640
+- María Fernanda Peñuela - Código: 7004788
 
-Microcontroladores, quinto semestre. Universidad, 2026.
+Microcontroladores, quinto semestre. Universidad Militar Nueva Granada, 2026.
 
 ## Licencia
 
