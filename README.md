@@ -13,11 +13,11 @@ El sistema tiene dos subsistemas independientes:
 
 ### Clasificación de monedas
 
-<!-- Arrastra aquí el video de la visión de monedas al editar este archivo en GitHub -->
+<!-- https://youtube.com/shorts/8WWpCd2Wpm8 -->
 
 ### Carro de logística
 
-<!-- Arrastra aquí el video del carro al editar este archivo en GitHub -->
+<!-- https://youtu.be/ioNbR_mr5S4 -->
 
 ### Detección en tiempo real
 
